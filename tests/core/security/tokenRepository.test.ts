@@ -190,6 +190,14 @@ describe("#core/security/TokenRepository", () => {
       expect(kuzzle.internalIndex.mExecute).toHaveBeenCalled();
     });
 
+    it("lets any other storage failure through", async () => {
+      const [token] = signKeys(1);
+      storeKeys([token]);
+      kuzzle.internalIndex.search.mockRejectedValue(new Error("boom"));
+
+      await expect(verify(token)).rejects.toThrow("boom");
+    });
+
     it("refuses a key the user does not hold", async () => {
       const [stored, unknown] = signKeys(2);
       storeKeys([stored]);
