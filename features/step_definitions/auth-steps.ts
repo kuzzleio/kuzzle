@@ -3,7 +3,7 @@ import _ from "lodash";
 import { createHash } from "node:crypto";
 
 import requestPromise from "request-promise";
-import { Given, When } from "@cucumber/cucumber";
+import { Given, Then, When } from "@cucumber/cucumber";
 
 import { isApiError } from "../support/errors";
 import type KuzzleWorld from "../support/world";
@@ -41,6 +41,51 @@ Given(
     } else {
       should(valid).be.true("Provided token is invalid");
     }
+  },
+);
+
+// More keys than an unsized Elasticsearch search answers (10): #3269
+Given(
+  "I create {int} API keys for the user {string}",
+  async function (this: KuzzleWorld, count: number, userId: string) {
+    this.props.apiKeys = [];
+
+    for (let i = 0; i < count; i++) {
+      const { result } = await this.sdk.query({
+        action: "createApiKey",
+        body: { description: `key ${i}` },
+        controller: "security",
+        expiresIn: -1,
+        refresh: "wait_for",
+        userId,
+      });
+
+      this.props.apiKeys.push(result._source.token);
+    }
+  },
+);
+
+Then(
+  "I can login with each of the created API keys",
+  async function (this: KuzzleWorld) {
+    const previousToken = this.sdk.jwt;
+    const invalid: number[] = [];
+
+    try {
+      for (const [i, token] of this.props.apiKeys.entries()) {
+        this.sdk.jwt = token;
+
+        const { valid } = await this.sdk.auth.checkToken();
+
+        if (!valid) {
+          invalid.push(i);
+        }
+      }
+    } finally {
+      this.sdk.jwt = previousToken;
+    }
+
+    should(invalid).be.eql([], "API keys refused, by creation order");
   },
 );
 
