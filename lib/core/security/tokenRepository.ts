@@ -25,7 +25,7 @@ import _ from "lodash";
 import ms from "ms";
 
 import * as kerror from "../../kerror";
-import { UnauthorizedError } from "../../kerror/errors";
+import { KuzzleError, UnauthorizedError } from "../../kerror/errors";
 import { isCacheTimeout } from "../../kerror/isCacheTimeout";
 import { Token } from "../../model/security/token";
 import type { User } from "../../model/security/user";
@@ -429,26 +429,24 @@ export class TokenRepository extends ObjectRepository<Token> {
   async _verifyApiKey(decoded: JSONObject, token: string) {
     const fingerprint = sha256(token);
 
-    const userApiKeys = await ApiKey.search(
-      {
-        query: {
-          term: {
-            userId: decoded._id,
-          },
-        },
-      },
-      {},
-    );
+    let apiKey: ApiKey;
 
-    const targetApiKey = userApiKeys?.find(
-      (apiKey: JSONObject) => apiKey.fingerprint === fingerprint,
-    );
+    // Up to 2.63.0, this searched the user's keys without a size: only the
+    // first 10 came back, so any key beyond them was refused (#3269).
+    // loadByFingerprint looks the key up by its fingerprint and falls back to
+    // scanning all of the user's keys where `fingerprint` is not indexed.
+    try {
+      apiKey = await ApiKey.loadByFingerprint(decoded._id, fingerprint);
+    } catch (error) {
+      if (
+        error instanceof KuzzleError &&
+        error.id === "services.storage.not_found"
+      ) {
+        throw securityError.get("invalid");
+      }
 
-    if (typeof targetApiKey?._id !== "string") {
-      throw securityError.get("invalid");
+      throw error;
     }
-
-    const apiKey = await ApiKey.load(decoded._id, targetApiKey._id);
 
     const userToken = new Token({
       _id: `${decoded._id}#${token}`,
