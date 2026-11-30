@@ -12,7 +12,7 @@ meta:
 
 # Upgrading from 2.62
 
-This page covers Kuzzle **2.63**, starting with its first beta, 2.63.0-beta.1. If you upgrade from an older version, read the [previous upgrade notes](/core/2/guides/upgrade-notes/from-2-61) too.
+This page covers Kuzzle **2.63**, starting with its first beta, 2.63.0-beta.1. The [2.63.1](#_2-63-1) patch is at the end of this page. If you upgrade from an older version, read the [previous upgrade notes](/core/2/guides/upgrade-notes/from-2-61) too.
 
 The API, the configuration and the TypeScript declarations stay compatible with v2.62.0. Items that may need an action on your side are marked **Action**.
 
@@ -53,3 +53,11 @@ A node reloads its index cache when it joins the cluster, when it goes live and 
 On Node.js 22.12 to 22.22.1, npm prints an `EBADENGINE` warning for `re2`: it is harmless, the prebuilt binary works. Upgrading Node.js 22 silences it.
 
 **Action:** none.
+
+## 2.63.1
+
+### Users with more than 10 API keys
+
+A user's API keys beyond the first 10 were refused with `security.token.invalid` (401), though they existed and had not expired: Kuzzle only compared the key it received with the first 10 keys of that user. It now finds the key by its fingerprint, and on an installation whose `api-keys` collection does not index fingerprints (created before they were indexed), it goes through all the keys of the user.
+
+**Action:** none. A robot or a developer account holding one key per project is the usual case: its keys past the 10th work again without being recreated.

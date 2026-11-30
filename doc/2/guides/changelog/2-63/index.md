@@ -12,9 +12,18 @@ meta:
 
 # Kuzzle 2.63
 
-**Released:** [2.63.0](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.0) on 2026-11-25, after one beta (2.63.0-beta.1 on 2026-11-25).
+**Released:** [2.63.0](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.0) on 2026-11-25, after one beta (2.63.0-beta.1 on 2026-11-25). Patch [2.63.1](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.1) released on 2026-11-30.
 
 The [GitHub release notes](https://github.com/kuzzleio/kuzzle/releases) list every commit. This page tells you what changes for you. For what to check before you upgrade, read [Upgrading from 2.62](/core/2/guides/upgrade-notes/from-2-62).
+
+## 2.63.1
+
+**Released:** [2.63.1](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.1) on 2026-11-30, after one beta (2.63.1-beta.1 on 2026-11-30).
+
+One fix for users who hold more than 10 API keys.
+
+- **What you need to do:** nothing.
+- **Fixed: every API key of a user authenticates.** Kuzzle only looked at the first 10 API keys of a user when it checked one: a key beyond them was refused with `security.token.invalid` (401), although it existed and had not expired. Every key of the user is now checked, including on installations whose `api-keys` collection was created before 2.57 ([#3269](https://github.com/kuzzleio/kuzzle/issues/3269)).
 
 ## 2.63.0
 

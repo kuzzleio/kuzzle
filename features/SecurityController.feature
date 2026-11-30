@@ -135,6 +135,12 @@ Feature: Security Controller
       | _id        | _source.userId | _source.ttl | _source.expiresAt | _source.description | _source.fingerprint |
       | "_STRING_" | "My"           |          -1 |                -1 | "Le Huong"          | "_STRING_"          |
       | "_STRING_" | "My"           |          -1 |                -1 | "Foobar"            | "_STRING_"          |
+  @security @login
+  Scenario: Login with any API key of a user holding more than 10
+    Given I create a user "My" with content:
+      | profileIds | ["default"] |
+    When I create 12 API keys for the user "My"
+    Then I can login with each of the created API keys
   # security:searchApiKeys =====================================================
 
   @security

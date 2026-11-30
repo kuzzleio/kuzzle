@@ -1,3 +1,9 @@
+## [2.63.1-beta.1](https://github.com/kuzzleio/kuzzle/compare/v2.63.0...v2.63.1-beta.1) (2026-11-30)
+
+### Bug Fixes
+
+* **security:** authenticate API keys beyond a user's first 10 ([1e7159f](https://github.com/kuzzleio/kuzzle/commit/1e7159f5c8e79acb75d0864fce626262cc285251)), closes [#3269](https://github.com/kuzzleio/kuzzle/issues/3269)
+
 ## [2.63.0-beta.1](https://github.com/kuzzleio/kuzzle/compare/v2.62.0...v2.63.0-beta.1) (2026-11-25)
 
 ### Features
