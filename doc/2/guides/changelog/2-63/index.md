@@ -12,13 +12,13 @@ meta:
 
 # Kuzzle 2.63
 
-**Released:** [2.63.0](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.0) on 2026-11-25, after one beta (2.63.0-beta.1 on 2026-11-25). 2.63.1 is in beta since 2026-11-30.
+**Released:** [2.63.0](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.0) on 2026-11-25, after one beta (2.63.0-beta.1 on 2026-11-25). Patch [2.63.1](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.1) released on 2026-11-30.
 
 The [GitHub release notes](https://github.com/kuzzleio/kuzzle/releases) list every commit. This page tells you what changes for you. For what to check before you upgrade, read [Upgrading from 2.62](/core/2/guides/upgrade-notes/from-2-62).
 
 ## 2.63.1
 
-**Status:** in beta since 2026-11-30 (2.63.1-beta.1).
+**Released:** [2.63.1](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.1) on 2026-11-30, after one beta (2.63.1-beta.1 on 2026-11-30).
 
 One fix for users who hold more than 10 API keys.
 
