@@ -72,3 +72,15 @@ jobs:
           projectversion: "${{ steps.get-version.outputs.version }}"
           bomfilename: "./bom.json"
           autocreate: true
+
+      - name: Publish SBOM to Dependency-Track v5
+        # v5 runs on trial alongside v4: a failed upload must not fail the release
+        continue-on-error: true
+        uses: DependencyTrack/gh-upload-sbom@48feab3080ff9e8f51f4d21861d9fc914eb744f5 # v3.1.0
+        with:
+          serverhostname: ${{ secrets.DEPENDENCYTRACK_V5_HOSTNAME }}
+          apikey: ${{ secrets.DEPENDENCYTRACK_V5_APIKEY }}
+          projectname: "Kuzzle Backend"
+          projectversion: "${{ steps.get-version.outputs.version }}"
+          bomfilename: "./bom.json"
+          autocreate: true
