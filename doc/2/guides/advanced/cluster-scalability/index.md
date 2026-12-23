@@ -146,11 +146,15 @@ Use a restart policy that restarts on failure (e.g. `restart: on-failure` or `re
 
 A node renews its registration in Redis every `cluster.heartbeat` milliseconds, and the registration lasts twice that long (4 seconds by default). When a renewal fails because Redis is unreachable (a restart, a failover), the node tries again until the registration may have expired:
 
-- if Redis is back before that, the node stays in the cluster;
+- if the node is connected to Redis again before that, it stays in the cluster;
 - otherwise, or if Redis does not answer at all, the node leaves the cluster and exits with code `1`;
 - if Redis comes back without the registration (a restart without persistence), the node leaves the cluster too.
 
-Depending on when the interruption starts, a node therefore rides out one of 2 to 4 seconds with the default settings. To tolerate longer ones, raise `cluster.heartbeat`: in exchange, the other nodes take longer to notice a dead node. The requests that need Redis during the interruption still fail.
+Depending on when the interruption starts, a node therefore rides out one of about 1.5 to 3.5 seconds with the default settings. That is less than the lifetime of the registration, because the node also needs time to reconnect: it waits a little longer after each failed connection, up to 2 seconds.
+
+The nodes of a cluster depend on each other here. The first one that gives up tells the others, which must then update their own registration in Redis: a node that cannot, because Redis is still unreachable, leaves the cluster too. Count on the shorter duration for the cluster as a whole.
+
+To tolerate longer interruptions, raise `cluster.heartbeat`: in exchange, the other nodes take longer to notice a dead node. The requests that need Redis during the interruption still fail.
 
 ## Stopping a node
 
