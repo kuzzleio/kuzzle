@@ -6,41 +6,26 @@
  * before the first import, so tests reach for {@link resetFs} in a
  * `beforeEach` rather than building a new one.
  */
+import { Readable, Writable } from "node:stream";
+
 import { vi } from "vitest";
 
-/** A read stream whose `pipe` chains and whose `on("finish")` fires at once. */
-type StreamStub = {
-  on: ReturnType<typeof vi.fn>;
-  pipe: ReturnType<typeof vi.fn>;
-};
-
 /**
- * The annotation is load-bearing: both members answer `stream` itself, so
- * without it the initializer refers to a binding whose type is being inferred
- * from that same initializer.
+ * Real streams, because the subject gzips through `stream/promises`
+ * `pipeline`: a read stream with a few bytes in it, and a write stream that
+ * discards them.
  */
-function stubStream(): StreamStub {
-  const stream: StreamStub = {
-    on: vi.fn((_event: string, listener: () => void) => {
-      listener();
-
-      return stream;
-    }),
-    pipe: vi.fn(() => stream),
-  };
-
-  return stream;
-}
-
-export const readStream = stubStream();
+const sourceStream = (): Readable => Readable.from([Buffer.from("core")]);
+const sinkStream = (): Writable =>
+  new Writable({ write: (_chunk, _encoding, done) => done() });
 
 export const fs = {
   accessSync: vi.fn(),
   /** The real values, so a subject that ORs them gets a number. */
   constants: { R_OK: 4, W_OK: 2, X_OK: 1 },
   copyFileSync: vi.fn(),
-  createReadStream: vi.fn(() => readStream),
-  createWriteStream: vi.fn(),
+  createReadStream: vi.fn(sourceStream),
+  createWriteStream: vi.fn(sinkStream),
   existsSync: vi.fn(() => false),
   lstatSync: vi.fn(() => ({ isFile: () => true })),
   mkdirSync: vi.fn(),
@@ -54,20 +39,15 @@ export const fs = {
 
 /** Puts every stub back to the behaviour declared above. */
 export function resetFs(): void {
-  for (const value of [...Object.values(fs), ...Object.values(readStream)]) {
+  for (const value of Object.values(fs)) {
     if (vi.isMockFunction(value)) {
       value.mockReset();
     }
   }
 
-  fs.createReadStream.mockReturnValue(readStream);
+  fs.createReadStream.mockImplementation(sourceStream);
+  fs.createWriteStream.mockImplementation(sinkStream);
   fs.existsSync.mockReturnValue(false);
   fs.lstatSync.mockReturnValue({ isFile: () => true });
   fs.readdirSync.mockReturnValue([]);
-  readStream.pipe.mockReturnValue(readStream);
-  readStream.on.mockImplementation((_event: string, listener: () => void) => {
-    listener();
-
-    return readStream;
-  });
 }
