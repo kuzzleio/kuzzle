@@ -1,3 +1,11 @@
+## [2.63.2-beta.1](https://github.com/kuzzleio/kuzzle/compare/v2.63.1...v2.63.2-beta.1) (2026-12-23)
+
+### Bug Fixes
+
+* **cluster:** retry a failed ID card renewal until the card may have expired ([d77c612](https://github.com/kuzzleio/kuzzle/commit/d77c61237079c85602cb8e5ab6392f40776e5157)), closes [#3181](https://github.com/kuzzleio/kuzzle/issues/3181) [#3281](https://github.com/kuzzleio/kuzzle/issues/3281)
+* **dump:** finish the dump when the disk is full ([648eb8b](https://github.com/kuzzleio/kuzzle/commit/648eb8b1188168d20713289eebfa1d6b0844b743))
+* **dump:** handle stream errors while gzipping the core dump ([1987ae7](https://github.com/kuzzleio/kuzzle/commit/1987ae761c48c03c08c5c708ec176b5d4a361cea))
+
 ## [2.63.1-beta.1](https://github.com/kuzzleio/kuzzle/compare/v2.63.0...v2.63.1-beta.1) (2026-11-30)
 
 ### Bug Fixes
