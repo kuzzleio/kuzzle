@@ -226,22 +226,36 @@ class IDCardRenewer {
         }
         return;
       } catch (error) {
-        const timeLeft = this.timeLeft();
-
-        if (failure === null && timeLeft > 0) {
-          // eslint-disable-next-line no-console
-          console.warn(
-            `Failed to refresh ID Card, trying again for ${timeLeft}ms: ${messageOf(error)}`,
-          );
-        }
+        await this.pauseBeforeRetry(error, failure === null); // NOSONAR (S9382)
         failure = messageOf(error);
-
-        if (timeLeft > 0) {
-          const pause = Math.min(RETRY_DELAY, timeLeft);
-          await new Promise((resolve) => setTimeout(resolve, pause)); // NOSONAR (S9382)
-        }
       }
     }
+  }
+
+  /**
+   * Waits before the next attempt, unless the card may already have expired.
+   * Only the first failure is logged, not the ones of the attempts after it.
+   */
+  private async pauseBeforeRetry(
+    error: unknown,
+    isFirst: boolean,
+  ): Promise<void> {
+    const timeLeft = this.timeLeft();
+
+    if (timeLeft === 0) {
+      return;
+    }
+
+    if (isFirst) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `Failed to refresh ID Card, trying again for ${timeLeft}ms: ${messageOf(error)}`,
+      );
+    }
+
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(RETRY_DELAY, timeLeft)),
+    );
   }
 
   /** How long the card is still sure to exist, in whole ms */
