@@ -405,18 +405,25 @@ class Redis extends Service<RedisServiceConfig, RedisInfo> {
    * Convenience method: set a key and its value
    *
    * Options:
+   *   - onlyIfExists: if true, set the XX option (not with onlyIfNew)
    *   - onlyIfNew: if true, set the NX option
    *   - ttl: if true, set the PX option
    */
   async store(
     key: string,
     value: string,
-    { onlyIfNew = false, ttl = 0 }: { onlyIfNew?: boolean; ttl?: number } = {},
+    {
+      onlyIfExists = false,
+      onlyIfNew = false,
+      ttl = 0,
+    }: { onlyIfExists?: boolean; onlyIfNew?: boolean; ttl?: number } = {},
   ): Promise<boolean> {
     const command: Array<string | number> = [key, value];
 
     if (onlyIfNew) {
       command.push("NX");
+    } else if (onlyIfExists) {
+      command.push("XX");
     }
 
     if (ttl > 0) {

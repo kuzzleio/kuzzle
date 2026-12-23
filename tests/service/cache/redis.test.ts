@@ -559,6 +559,12 @@ describe("#service/cache/Redis", () => {
       expect(set()).toHaveBeenCalledWith("foo", "bar", "NX");
     });
 
+    it('should send an XX option if the "onlyIfExists" option is set', async () => {
+      await redis.store("foo", "bar", { onlyIfExists: true, ttl: 456 });
+
+      expect(set()).toHaveBeenCalledWith("foo", "bar", "XX", "PX", 456);
+    });
+
     it('should send a PX option if the "ttl" option is set', async () => {
       await redis.store("foo", "bar", { ttl: 123 });
 

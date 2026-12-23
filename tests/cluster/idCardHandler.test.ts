@@ -32,11 +32,12 @@ class WorkerStub extends EventEmitter {
 type Internals = {
   constructWorker: (path: string) => WorkerStub;
   disposed: boolean;
-  logger: { warn: ReturnType<typeof vi.fn> };
+  logger: { info: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn> };
   nodeIdKey: string | null;
   refreshDelay: number;
   refreshTimer: NodeJS.Timeout | null;
   refreshWorker: WorkerStub | null;
+  retryingSave: boolean;
   save: (options?: { creation?: boolean }) => Promise<boolean>;
   startTemporaryRefresh: (worker: WorkerStub) => void;
 };
@@ -205,7 +206,7 @@ describe("#cluster/ClusterIdCardHandler", () => {
         "core:cache:internal:store",
         `{cluster/node}/${handler.nodeId}`,
         JSON.stringify(handler.idCard?.serialize()),
-        { onlyIfNew: true, ttl: refreshDelay * 2 },
+        { onlyIfExists: false, onlyIfNew: true, ttl: refreshDelay * 2 },
       );
       expect(bus.ask).toHaveBeenCalledWith(
         "core:cache:internal:execute",
@@ -578,6 +579,167 @@ describe("#cluster/ClusterIdCardHandler", () => {
       await handler.removeNode("remoteNodeId");
 
       expect(save).not.toHaveBeenCalled();
+    });
+  });
+
+  /* #3288: the rejection of this save made every node leave, one after the
+   * other, a cluster whose redis was interrupted. */
+  describe("#saveTopology", () => {
+    const retryDelay = 100;
+    let store: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
+
+    const topologies = () =>
+      bus.ask.mock.calls
+        .filter(([event]) => event === "core:cache:internal:store")
+        .map(([, , card]) => JSON.parse(card as string).topology);
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+
+      store = vi.fn(async () => true);
+      bus.ask.mockImplementation(async (event: string) =>
+        event === "core:cache:internal:store" ? store() : 1,
+      );
+      internals.nodeIdKey = "{cluster/node}/id1";
+      handler.idCard = new IdCard({
+        birthdate: 1001,
+        id: "id1",
+        ip: "ip1",
+        topology: ["id2", "id3"],
+      });
+    });
+
+    afterEach(async () => {
+      await handler.dispose();
+      vi.useRealTimers();
+    });
+
+    it("should only write over an existing card", async () => {
+      await handler.removeNode("id2");
+
+      expect(bus.ask).toHaveBeenCalledExactlyOnceWith(
+        "core:cache:internal:store",
+        "{cluster/node}/id1",
+        JSON.stringify(handler.idCard?.serialize()),
+        { onlyIfExists: true, onlyIfNew: false, ttl: refreshDelay * 2 },
+      );
+    });
+
+    it("should not try again when the card does not exist anymore", async () => {
+      store.mockResolvedValue(false);
+
+      await handler.removeNode("id2");
+      await vi.advanceTimersByTimeAsync(retryDelay * 5);
+
+      expect(store).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["removed", () => handler.removeNode("id2"), ["id3"]],
+      ["added", () => handler.addNode("id4"), ["id2", "id3", "id4"]],
+    ])(
+      "should save the topology once redis answers again when a node is %s",
+      async (_name, change, expected) => {
+        store.mockRejectedValue(new Error("redis is gone"));
+
+        await expect(change()).resolves.toBeUndefined();
+        await vi.advanceTimersByTimeAsync(retryDelay * 3);
+
+        expect(store).toHaveBeenCalledTimes(4);
+        expect(internals.logger.warn).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining("redis is gone"),
+        );
+
+        store.mockResolvedValue(true);
+        await vi.advanceTimersByTimeAsync(retryDelay * 5);
+
+        expect(store).toHaveBeenCalledTimes(5);
+        expect(topologies().at(-1)).toEqual(expected);
+        expect(internals.logger.info).toHaveBeenCalledOnce();
+      },
+    );
+
+    it("should run a single retry for several changes, and save the last topology", async () => {
+      store.mockRejectedValue(new Error("redis is gone"));
+
+      await handler.removeNode("id2");
+      await handler.removeNode("id3");
+      store.mockResolvedValue(true);
+      await vi.advanceTimersByTimeAsync(retryDelay * 5);
+
+      expect(store).toHaveBeenCalledTimes(3);
+      expect(topologies().at(-1)).toEqual([]);
+      expect(internals.logger.warn).toHaveBeenCalledOnce();
+    });
+
+    it("should save a change that failed while an older attempt was pending", async () => {
+      store.mockRejectedValueOnce(new Error("redis is gone"));
+      await handler.removeNode("id2");
+
+      let answer!: (saved: boolean) => void;
+      store.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(retryDelay);
+
+      store.mockRejectedValueOnce(new Error("redis is gone"));
+      await handler.removeNode("id3");
+      answer(true);
+      await vi.advanceTimersByTimeAsync(retryDelay * 5);
+
+      expect(store).toHaveBeenCalledTimes(4);
+      expect(topologies().at(-1)).toEqual([]);
+    });
+
+    it("should retry again for an interruption that follows another", async () => {
+      store.mockRejectedValueOnce(new Error("redis is gone"));
+      await handler.removeNode("id2");
+      await vi.advanceTimersByTimeAsync(retryDelay);
+
+      store.mockRejectedValueOnce(new Error("redis is gone"));
+      await handler.removeNode("id3");
+      await vi.advanceTimersByTimeAsync(retryDelay);
+
+      expect(store).toHaveBeenCalledTimes(4);
+      expect(topologies().at(-1)).toEqual([]);
+    });
+
+    it("should not wait for a redis that does not answer", async () => {
+      store.mockReturnValue(new Promise(() => {}));
+
+      const removal = handler.removeNode("id2");
+      await vi.advanceTimersByTimeAsync(refreshDelay);
+
+      await expect(removal).resolves.toBeUndefined();
+      expect(internals.logger.warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("timeout"),
+      );
+    });
+
+    it("should stop trying once the card is disposed", async () => {
+      store.mockRejectedValue(new Error("redis is gone"));
+      await handler.removeNode("id2");
+
+      await handler.dispose();
+      await vi.advanceTimersByTimeAsync(retryDelay * 5);
+
+      expect(store).toHaveBeenCalledOnce();
+      expect(internals.retryingSave).toBe(false);
+    });
+
+    it("should not start trying when the card is disposed during the save", async () => {
+      store.mockImplementation(async () => {
+        internals.disposed = true;
+        throw new Error("redis is gone");
+      });
+
+      await handler.removeNode("id2");
+      await vi.advanceTimersByTimeAsync(retryDelay * 5);
+
+      expect(store).toHaveBeenCalledOnce();
+      expect(internals.logger.warn).not.toHaveBeenCalled();
     });
   });
 });
