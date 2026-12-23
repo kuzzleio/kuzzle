@@ -12,7 +12,7 @@ meta:
 
 # Upgrading from 2.62
 
-This page covers Kuzzle **2.63**, starting with its first beta, 2.63.0-beta.1. The [2.63.1](#_2-63-1) patch is at the end of this page. If you upgrade from an older version, read the [previous upgrade notes](/core/2/guides/upgrade-notes/from-2-61) too.
+This page covers Kuzzle **2.63**, starting with its first beta, 2.63.0-beta.1. The [2.63.1](#_2-63-1) and [2.63.2](#_2-63-2) patches are at the end of this page. If you upgrade from an older version, read the [previous upgrade notes](/core/2/guides/upgrade-notes/from-2-61) too.
 
 The API, the configuration and the TypeScript declarations stay compatible with v2.62.0. Items that may need an action on your side are marked **Action**.
 
@@ -61,3 +61,19 @@ On Node.js 22.12 to 22.22.1, npm prints an `EBADENGINE` warning for `re2`: it is
 A user's API keys beyond the first 10 were refused with `security.token.invalid` (401), though they existed and had not expired: Kuzzle only compared the key it received with the first 10 keys of that user. It now finds the key by its fingerprint, and on an installation whose `api-keys` collection does not index fingerprints (created before they were indexed), it goes through all the keys of the user.
 
 **Action:** none. A robot or a developer account holding one key per project is the usual case: its keys past the 10th work again without being recreated.
+
+## 2.63.2
+
+### Brief Redis interruptions
+
+A node whose registration renewal failed once, because Redis was restarting or failing over, left the cluster and exited with code `1`. It now tries again every 100 ms until the registration may have expired (`cluster.heartbeat` × 2 after the last successful renewal, 4 seconds by default). It logs one line when the renewals start failing and one when they work again.
+
+A node still leaves the cluster when the interruption lasts longer, when Redis comes back without its data (a restart without persistence), or when the cluster topology changes while Redis is unreachable. See [When Redis is interrupted](/core/2/guides/advanced/cluster-scalability#when-redis-is-interrupted).
+
+**Action:** none. To tolerate longer interruptions, raise `cluster.heartbeat`: in exchange, the other nodes take longer to notice a dead node.
+
+### Dumps when the core file cannot be compressed
+
+If the compression of the core file fails during a dump (a full disk, for instance), the error is logged and the rest of the dump is written. It used to crash the process. The uncompressed core file is then kept in the dump directory, possibly next to an incomplete `core.gz`.
+
+**Action:** none.
