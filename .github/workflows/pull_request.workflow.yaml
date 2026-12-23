@@ -566,7 +566,8 @@ jobs:
   # (doc/2/guides/compatibility) that the main matrix's Redis 8 does not
   # cover: Redis 6.2, the oldest supported, and Valkey 9. The websocket suite
   # on ES 8 and one Node.js version: the cache does not depend on the
-  # protocol, the storage engine or Node.js.
+  # protocol, the storage engine or Node.js. Then a Redis interruption during
+  # which a node leaves (.ci/scripts/test-redis-interruption.sh).
   functional-tests-cache-engines:
     name: Functional tests on ${{ matrix.cache-engine }}
     needs: [build, changes]
