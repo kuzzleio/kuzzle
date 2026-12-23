@@ -358,10 +358,48 @@ describe("ClusterIDCardRenewer", () => {
         error: "Failed to refresh ID Card: redis is gone",
       });
 
-      const attempts = redis.commands.pexpire.mock.calls.length;
+      // the eager renewal, then one attempt every 100ms from 2000 to 3900
+      expect(redis.commands.pexpire).toHaveBeenCalledTimes(21);
       await vi.advanceTimersByTimeAsync(10000);
-      expect(redis.commands.pexpire).toHaveBeenCalledTimes(attempts);
+      expect(redis.commands.pexpire).toHaveBeenCalledTimes(21);
       expect(send).toHaveBeenCalledOnce();
+    });
+
+    /* The age of the card is unknown until a first renewal succeeds. */
+    it("should allow a single delay when the first renewal fails", async () => {
+      const starting = new IDCardRenewer();
+      redis.commands.pexpire.mockRejectedValue(new Error("redis is gone"));
+      starting.initRedis = vi.fn().mockImplementation(async () => {
+        starting.redis = redis;
+      });
+      await idCardRenewer.dispose();
+
+      const init = starting.init({
+        nodeIdKey: "foo",
+        redis: undefined,
+        refreshDelay: 2000,
+        refreshMultiplier: 2,
+      });
+
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(send).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledWith({
+        error: "Failed to refresh ID Card: redis is gone",
+      });
+      await init;
+    });
+
+    it("should not report a renewal answered after the disposal", async () => {
+      redis.commands.pexpire.mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve(0), 500)),
+      );
+      await vi.advanceTimersByTimeAsync(2100);
+
+      await idCardRenewer.dispose();
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(send).not.toHaveBeenCalled();
     });
 
     it("should report at once when redis is back without the card", async () => {

@@ -362,6 +362,41 @@ describe("#kuzzle/DumpGenerator", () => {
 
       expect(logger.error).toHaveBeenCalledWith(failure);
       expect(fs.unlinkSync).not.toHaveBeenCalledWith(`${dumpPath}/core`);
+      expect(fs.rmSync).toHaveBeenCalledExactlyOnceWith(`${dumpPath}/core.gz`, {
+        force: true,
+      });
+      expect(written("statistics.json")).toEqual([{ stats: 42 }]);
+    });
+
+    it("should finish the dump when the node binary cannot be copied", async () => {
+      const failure = new Error("ENOSPC: no space left on device, copyfile");
+
+      fs.copyFileSync.mockImplementation(() => {
+        throw failure;
+      });
+
+      await expect(generator.dump(suffix)).resolves.toBe(dumpPath);
+
+      expect(logger.error).toHaveBeenCalledExactlyOnceWith(failure);
+      expect(fs.rmSync).toHaveBeenCalledExactlyOnceWith(`${dumpPath}/node`, {
+        force: true,
+      });
+      expect(written("statistics.json")).toEqual([{ stats: 42 }]);
+    });
+
+    it("should finish the dump when an incomplete file cannot be removed", async () => {
+      fs.copyFileSync.mockImplementation(() => {
+        throw new Error("ENOSPC");
+      });
+      fs.rmSync.mockImplementation(() => {
+        throw new Error("EROFS");
+      });
+
+      await expect(generator.dump(suffix)).resolves.toBe(dumpPath);
+
+      expect(logger.warn).toHaveBeenCalledWith(
+        `> unable to remove incomplete file ${dumpPath}/node: Error: EROFS`,
+      );
       expect(written("statistics.json")).toEqual([{ stats: 42 }]);
     });
 

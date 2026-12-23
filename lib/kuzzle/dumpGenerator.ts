@@ -216,11 +216,19 @@ class DumpGenerator {
       }
     } catch (error) {
       this.logger.error(error);
+      this._removePartialFile(path.join(dumpPath, "core.gz"));
     }
 
-    // copy node binary
+    // copy node binary: on a disk filled by the core this fails too, and the
+    // statistics below are still worth writing
     this.logger.info("> copy node binary");
-    fs.copyFileSync(process.execPath, path.join(dumpPath, "node"));
+    const nodeCopy = path.join(dumpPath, "node");
+    try {
+      fs.copyFileSync(process.execPath, nodeCopy);
+    } catch (error) {
+      this.logger.error(error);
+      this._removePartialFile(nodeCopy);
+    }
 
     // dumping Kuzzle's stats
     this.logger.info("> dumping kuzzle's stats");
@@ -241,6 +249,15 @@ class DumpGenerator {
     this.logger.info("=".repeat(79));
 
     return dumpPath;
+  }
+
+  /** Gives back the disk space taken by a file that could not be completed. */
+  private _removePartialFile(file: string): void {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch (error) {
+      this.logger.warn(`> unable to remove incomplete file ${file}: ${error}`);
+    }
   }
 
   _cleanUpHistory(): void {
