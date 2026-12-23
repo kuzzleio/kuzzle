@@ -52,6 +52,12 @@ type IdCardStore = {
   };
 };
 
+/**
+ * Pause between two attempts of a renewal that fails, in ms. While the
+ * connection is down an attempt is refused locally, without network traffic.
+ */
+const RETRY_DELAY = 100;
+
 class IDCardRenewer {
   public redis: IdCardStore | null = null;
 
@@ -68,14 +74,15 @@ class IDCardRenewer {
   public disposed = true;
 
   /**
-   * How long a single redis command may take, in ms. Renewals are spaced by
-   * `refreshDelay`: one still pending when the next is due is already late,
-   * and since the card outlives its last renewal by `refreshMultiplier` (≥ 2)
-   * delays, giving up then reports the failure no later than the card expires.
+   * When the ID card may expire, on the monotonic clock (`performance.now()`).
+   * Counted from the moment the last successful renewal was *sent*: redis
+   * counts from the moment it runs the command, so the card never expires
+   * before this. Only a successful renewal moves it.
    */
-  get commandTimeout(): number {
-    return this.refreshDelay;
-  }
+  private leaseDeadline = 0;
+
+  /** A renewal can outlast the interval: the ticks meanwhile are skipped */
+  private renewing = false;
 
   async init(config: IDCardRenewerConfig): Promise<void> {
     if (!this.disposed) {
@@ -115,6 +122,10 @@ class IDCardRenewer {
       return;
     }
 
+    // The parent created the card, at a time unknown here: until a first renewal
+    // succeeds, allow a single delay rather than the whole lifetime of a card
+    this.leaseDeadline = performance.now() + this.refreshDelay;
+
     /**
      * Early renew, otherwise we need to wait the refreshDelay before the first ID Card renewal
      * which could be enough to make the ID Card expire.
@@ -152,31 +163,104 @@ class IDCardRenewer {
 
     // Both are set by `init()`, which is the only thing that clears
     // `disposed` above — but the timer it starts outlives a failed one.
-    if (this.redis === null || this.nodeIdKey === null) {
+    if (this.redis === null || this.nodeIdKey === null || this.renewing) {
       return;
     }
 
+    this.renewing = true;
+
     try {
-      // Bounded (#3181): a redis that stops answering without closing the
-      // socket leaves the command queued until the OS gives up on the TCP
-      // connection, about 10 minutes, while the card expires within seconds.
-      const refreshed = await withTimeout(
-        this.redis.commands.pexpire(
-          this.nodeIdKey,
-          this.refreshDelay * this.refreshMultiplier,
-        ),
-        this.commandTimeout,
-      );
-      // Unable to refresh the key in time before it expires
-      // => this node is too slow, we need to remove it from the cluster
-      if (refreshed === 0) {
-        await this.reportFailure("Node too slow: ID card expired");
+      await this.renewWithinLease(this.redis, this.nodeIdKey);
+    } finally {
+      this.renewing = false;
+    }
+  }
+
+  /**
+   * Renews the card, trying again after an error for as long as the card
+   * cannot have expired: a redis that restarts or fails over is often back
+   * before that (#3281).
+   */
+  private async renewWithinLease(
+    redis: IdCardStore,
+    nodeIdKey: string,
+  ): Promise<void> {
+    const ttl = this.refreshDelay * this.refreshMultiplier;
+    let failure: string | null = null;
+
+    while (!this.disposed) {
+      const sentAt = performance.now();
+
+      if (sentAt >= this.leaseDeadline) {
+        await this.reportFailure(
+          failure === null
+            ? "Node too slow: ID card expired"
+            : `Failed to refresh ID Card: ${failure}`,
+        );
+        return;
       }
-    } catch (error) {
-      await this.reportFailure(
-        `Failed to refresh ID Card: ${messageOf(error)}`,
+
+      try {
+        // Bounded (#3181): a redis that stops answering without closing the
+        // socket leaves the command queued until the OS gives up on the TCP
+        // connection, about 10 minutes, while the card expires within seconds.
+        // Sequential by design: an attempt follows the failure of the previous
+        // prettier-ignore
+        const refreshed = await withTimeout( // NOSONAR (S9382)
+          redis.commands.pexpire(nodeIdKey, ttl),
+          this.timeLeft(),
+        );
+
+        // Unable to refresh the key in time before it expires
+        // => this node is too slow, we need to remove it from the cluster
+        if (refreshed === 0) {
+          await this.reportFailure("Node too slow: ID card expired");
+          return;
+        }
+
+        this.leaseDeadline = sentAt + ttl;
+
+        if (failure !== null) {
+          // eslint-disable-next-line no-console
+          console.warn("ID card renewed: redis answers again");
+        }
+        return;
+      } catch (error) {
+        await this.pauseBeforeRetry(error, failure === null); // NOSONAR (S9382)
+        failure = messageOf(error);
+      }
+    }
+  }
+
+  /**
+   * Waits before the next attempt, unless the card may already have expired.
+   * Only the first failure is logged, not the ones of the attempts after it.
+   */
+  private async pauseBeforeRetry(
+    error: unknown,
+    isFirst: boolean,
+  ): Promise<void> {
+    const timeLeft = this.timeLeft();
+
+    if (timeLeft === 0) {
+      return;
+    }
+
+    if (isFirst) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `Failed to refresh ID Card, trying again for ${timeLeft}ms: ${messageOf(error)}`,
       );
     }
+
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(RETRY_DELAY, timeLeft)),
+    );
+  }
+
+  /** How long the card is still sure to exist, in whole ms */
+  private timeLeft(): number {
+    return Math.max(0, Math.ceil(this.leaseDeadline - performance.now()));
   }
 
   /**
@@ -189,8 +273,11 @@ class IDCardRenewer {
       return;
     }
 
-    await this.dispose();
+    // Reported before the card is deleted: that takes up to a refresh delay
+    // when redis is mute, and the card may already have expired
+    const disposal = this.dispose();
     process.send?.({ error });
+    await disposal;
   }
 
   async dispose(): Promise<void> {
@@ -210,11 +297,10 @@ class IDCardRenewer {
     }
 
     try {
-      // Bounded too: a failed renewal is reported to the parent only once
-      // this returns, and the redis that made it fail is likely still mute.
+      // Bounded too: the redis that made a renewal fail is likely still mute
       await withTimeout(
         this.redis.commands.del(this.nodeIdKey),
-        this.commandTimeout,
+        this.refreshDelay,
       );
     } catch (error) {
       // eslint-disable-next-line no-console

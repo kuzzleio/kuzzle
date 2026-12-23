@@ -136,11 +136,25 @@ A node that cannot join the cluster fails its startup: `app.start()` rejects wit
 
 Whatever the cause, and whatever the value of `NODE_ENV`, **a node whose startup fails shuts down and exits with code `1`**. This includes a failure of an [app.install](/core/2/framework/classes/backend/install) handler or of a startup import. The error is still returned by `app.start()` before the process exits, so you can log it.
 
-A running node also exits with code `1` when it leaves the cluster because of a failure: it is evicted by the other nodes, it cannot reach them anymore (network split), it is too slow to stay synchronized, or Redis has not answered a heartbeat within `cluster.heartbeat` milliseconds (even when the connection stays open, as when a network policy drops packets). A shutdown caused by a failure is bounded to 30 seconds. A requested shutdown (`SIGTERM`, `SIGINT`, [admin:shutdown](/core/2/api/controllers/admin/shutdown)) exits with code `0`.
+A running node also exits with code `1` when it leaves the cluster because of a failure: it is evicted by the other nodes, it cannot reach them anymore (network split), it is too slow to stay synchronized, or it could not renew its registration in Redis before it expired (see [When Redis is interrupted](#when-redis-is-interrupted)). A shutdown caused by a failure is bounded to 30 seconds. A requested shutdown (`SIGTERM`, `SIGINT`, [admin:shutdown](/core/2/api/controllers/admin/shutdown)) exits with code `0`.
 
 ::: info
 Use a restart policy that restarts on failure (e.g. `restart: on-failure` or `restart: always` with Docker Compose, or the default policy of a Kubernetes Deployment): a failed node is then restarted and joins the cluster again.
 :::
+
+### When Redis is interrupted
+
+A node renews its registration in Redis every `cluster.heartbeat` milliseconds, and the registration lasts twice that long (4 seconds by default). When a renewal fails because Redis is unreachable (a restart, a failover), the node tries again until the registration may have expired:
+
+- if the node is connected to Redis again before that, it stays in the cluster;
+- otherwise, or if Redis does not answer at all, the node leaves the cluster and exits with code `1`;
+- if Redis comes back without the registration (a restart without persistence), the node leaves the cluster too.
+
+Depending on when the interruption starts, a node therefore rides out one of about 1.5 to 3.5 seconds with the default settings. That is less than the lifetime of the registration, because the node also needs time to reconnect: it waits a little longer after each failed connection, up to 2 seconds.
+
+The nodes of a cluster depend on each other here. The first one that gives up tells the others, which must then update their own registration in Redis: a node that cannot, because Redis is still unreachable, leaves the cluster too. Count on the shorter duration for the cluster as a whole.
+
+To tolerate longer interruptions, raise `cluster.heartbeat`: in exchange, the other nodes take longer to notice a dead node. The requests that need Redis during the interruption still fail.
 
 ## Stopping a node
 

@@ -151,7 +151,7 @@ Kuzzle hands the `services.internalCache` configuration to a worker process as J
 
 #### When Redis stops answering
 
-If Redis stops answering while the connection stays open (a network policy or a partition dropping packets, a failover that does not reset connections), ioredis waits for an answer until the operating system closes the connection, which can take several minutes. In a cluster, the node notices within `cluster.heartbeat` and shuts down. But the API requests already waiting on Redis keep waiting, and the node only exits after 30 seconds.
+If Redis stops answering while the connection stays open (a network policy or a partition dropping packets, a failover that does not reset connections), ioredis waits for an answer until the operating system closes the connection, which can take several minutes. In a cluster, the node notices before its registration expires (`cluster.heartbeat` × 2 after its last renewal) and shuts down. But the API requests already waiting on Redis keep waiting, and the node only exits after 30 seconds.
 
 To make these requests fail instead, set the ioredis `commandTimeout` option (in milliseconds) on both sections:
 
