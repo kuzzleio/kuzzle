@@ -186,7 +186,7 @@ class CacheEngine {
     );
 
     /**
-     * Convenience method for easy access to options NX and PX of the "set"
+     * Convenience method for easy access to options NX, XX and PX of the "set"
      * command.
      * Deliberately not named after an existing Redis command to prevent
      * confusion with Redis' API.
@@ -194,10 +194,11 @@ class CacheEngine {
      * Options:
      *   - ttl: key expiration TTL in milliseconds
      *   - onlyIfNew: if true, does not write the key if it already exists
+     *   - onlyIfExists: if true, only writes the key if it already exists
      *
      * @param {string} key
      * @param {string} value
-     * @param {{ttl: number, onlyIfNew: boolean}} [opts]
+     * @param {{ttl: number, onlyIfNew: boolean, onlyIfExists: boolean}} [opts]
      * @returns {Promise.<boolean>} true if the key was set, false otherwise
      */
     global.kuzzle.onAsk("core:cache:internal:store", (key, value, opts) =>
@@ -290,7 +291,7 @@ class CacheEngine {
     );
 
     /**
-     * Convenience method for easy access to options NX and PX of the "set"
+     * Convenience method for easy access to options NX, XX and PX of the "set"
      * command.
      * Deliberately not named after an existing Redis command to prevent
      * confusion with Redis' API.
@@ -298,10 +299,11 @@ class CacheEngine {
      * Options:
      *   - ttl: key expiration TTL in milliseconds
      *   - onlyIfNew: if true, does not write the key if it already exists
+     *   - onlyIfExists: if true, only writes the key if it already exists
      *
      * @param {string} key
      * @param {string} value
-     * @param {{ttl: number, onlyIfNew: boolean}} [opts]
+     * @param {{ttl: number, onlyIfNew: boolean, onlyIfExists: boolean}} [opts]
      * @returns {Promise.<boolean>} true if the key was set, false otherwise
      */
     global.kuzzle.onAsk("core:cache:public:store", (key, value, opts) =>

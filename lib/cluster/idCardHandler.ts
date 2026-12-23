@@ -58,6 +58,12 @@ export type SerializedIdCard = {
 const REFRESH_MULTIPLIER = 2;
 
 /**
+ * Pause between two attempts to save a topology change that could not be
+ * saved, in ms: the pace of the ID card renewals
+ */
+const SAVE_RETRY_DELAY = 100;
+
+/**
  * How long an ID card outlives the last renewal of its node, in ms
  */
 export function idCardTtl(heartbeat: number): number {
@@ -276,6 +282,17 @@ export class ClusterIdCardHandler {
    * cluster
    */
   private disposed = false;
+
+  /**
+   * Whether `retryTopologySave()` is running
+   */
+  private retryingSave = false;
+
+  /**
+   * Whether a topology change failed to be saved since the last attempt of
+   * `retryTopologySave()` was sent
+   */
+  private unsavedChange = false;
 
   private readonly logger = global.kuzzle.log.child("cluster:id-card");
 
@@ -497,7 +514,8 @@ export class ClusterIdCardHandler {
   }
 
   /**
-   * Adds a remote node IdCard to the node known topology
+   * Adds a remote node IdCard to the node known topology. Does not reject when
+   * the card cannot be saved: see `saveTopology()`
    */
   async addNode(id: string): Promise<void> {
     if (this.disposed || this.idCard === null || this.idCard.topology.has(id)) {
@@ -506,16 +524,96 @@ export class ClusterIdCardHandler {
 
     this.idCard.topology.add(id);
 
-    await this.save();
+    await this.saveTopology();
   }
 
   /**
-   * Removes a remote node IdCard from the node known topology
+   * Removes a remote node IdCard from the node known topology. Does not reject
+   * when the card cannot be saved: see `saveTopology()`
    */
   async removeNode(id: string): Promise<void> {
     if (!this.disposed && this.idCard?.topology.delete(id)) {
-      await this.save();
+      await this.saveTopology();
     }
+  }
+
+  /**
+   * Saves a topology change, in the background if redis cannot take it now.
+   *
+   * Never rejects: the change is already applied on this node, and whether the
+   * node may stay in the cluster is for the renewal of its ID card to decide.
+   * Rejecting made every node leave a cluster whose redis was interrupted, as
+   * soon as a first one left (#3288).
+   */
+  private async saveTopology(): Promise<void> {
+    try {
+      await this.writeTopology();
+    } catch (error) {
+      this.unsavedChange = true;
+
+      if (this.disposed || this.retryingSave) {
+        return;
+      }
+
+      this.logger.warn(
+        `Could not save the cluster topology in the ID card, trying again until redis answers: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+
+      // Not awaited, and never rejects
+      void this.retryTopologySave();
+    }
+  }
+
+  /**
+   * Tries again until the topology is saved, or this node leaves: the renewal
+   * of the ID card gives up on a redis that stays unreachable. Each attempt
+   * writes the topology of the moment, later changes included.
+   */
+  private async retryTopologySave(): Promise<void> {
+    this.retryingSave = true;
+
+    try {
+      while (!this.disposed) {
+        // Sequential by design: an attempt follows the failure of the previous
+        await Bluebird.delay(SAVE_RETRY_DELAY); // NOSONAR (S9382)
+
+        if (this.disposed) {
+          return;
+        }
+
+        this.unsavedChange = false;
+
+        try {
+          await this.writeTopology(); // NOSONAR (S9382)
+
+          // Another change failed while this attempt, sent before it, was
+          // pending
+          if (this.unsavedChange) {
+            continue;
+          }
+
+          this.logger.info("Cluster topology saved: redis answers again");
+          return;
+        } catch {
+          // Already logged, once, by `saveTopology()`
+        }
+      }
+    } finally {
+      this.retryingSave = false;
+    }
+  }
+
+  /**
+   * Only writes over an existing card: a late write must not bring back a card
+   * that has expired, or that `dispose()` has deleted. The next renewal finds
+   * the card missing and evicts the node.
+   *
+   * Bounded like each renewal (#3181), for a redis that stops answering.
+   */
+  private async writeTopology(): Promise<void> {
+    await withTimeout(this.save({ onlyIfExists: true }), this.refreshDelay);
   }
 
   /**
@@ -537,7 +635,10 @@ export class ClusterIdCardHandler {
    *
    * @returns True if the key was set
    */
-  private async save({ creation } = { creation: false }): Promise<boolean> {
+  private async save({
+    creation = false,
+    onlyIfExists = false,
+  }: { creation?: boolean; onlyIfExists?: boolean } = {}): Promise<boolean> {
     if (!this.idCard) {
       return false;
     }
@@ -546,7 +647,7 @@ export class ClusterIdCardHandler {
       "core:cache:internal:store",
       this.nodeIdKey,
       JSON.stringify(this.idCard.serialize()),
-      { onlyIfNew: creation, ttl: this.ttl },
+      { onlyIfExists, onlyIfNew: creation, ttl: this.ttl },
     );
   }
 }

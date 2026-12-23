@@ -1,0 +1,12 @@
+# Overlay for `.ci/scripts/test-redis-interruption.sh` ONLY, on top of
+# `.ci/test-cluster-{7,8}.yml`: an ID card lasts 16 s instead of 4, so that the
+# nodes always outlive the interruption of a few seconds the script causes,
+# however slow the runner is to stop and start the Redis container.
+x-slow-heartbeat: &slow-heartbeat
+  environment:
+    kuzzle_cluster__heartbeat: "8000"
+
+services:
+  kuzzle_node_1: *slow-heartbeat
+  kuzzle_node_2: *slow-heartbeat
+  kuzzle_node_3: *slow-heartbeat

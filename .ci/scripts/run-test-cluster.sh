@@ -128,3 +128,10 @@ trap - err
 # run, and what `check_cluster_logs` failed on when it fails.
 dump_cluster_logs
 check_cluster_logs
+
+# On the two cache jobs only (Redis 6.2 and Valkey 9), where Redis is the
+# subject: a node that leaves during a Redis interruption must not take the
+# others with it (#3288). Last, as it evicts nodes on purpose.
+if [ -n "${CACHE_ENGINE:-}" ]; then
+  ./.ci/scripts/test-redis-interruption.sh "${COMPOSE[@]:2}"
+fi
