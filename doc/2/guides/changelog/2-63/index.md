@@ -12,9 +12,19 @@ meta:
 
 # Kuzzle 2.63
 
-**Released:** [2.63.0](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.0) on 2026-11-25, after one beta (2.63.0-beta.1 on 2026-11-25). Patch [2.63.1](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.1) released on 2026-11-30.
+**Released:** [2.63.0](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.0) on 2026-11-25, after one beta (2.63.0-beta.1 on 2026-11-25). Patch [2.63.1](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.1) released on 2026-11-30, patch [2.63.2](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.2) on 2026-12-23.
 
 The [GitHub release notes](https://github.com/kuzzleio/kuzzle/releases) list every commit. This page tells you what changes for you. For what to check before you upgrade, read [Upgrading from 2.62](/core/2/guides/upgrade-notes/from-2-62).
+
+## 2.63.2
+
+**Released:** [2.63.2](https://github.com/kuzzleio/kuzzle/releases/tag/v2.63.2) on 2026-12-23, after one beta (2.63.2-beta.1 on 2026-12-23).
+
+Two fixes: a cluster rides out a brief Redis interruption, and a dump on a full disk no longer crashes the node.
+
+- **What you need to do:** nothing.
+- **Fixed: a brief Redis interruption no longer restarts nodes.** A node renews its registration in Redis at a regular interval. A single failed renewal, because Redis restarted or failed over at that moment, made the node leave the cluster and exit. It now tries again until its registration may have expired: with the default settings, a cluster rides out an interruption of about 1.5 seconds. A longer one can still stop every node. See [When Redis is interrupted](/core/2/guides/advanced/cluster-scalability#when-redis-is-interrupted) ([#3281](https://github.com/kuzzleio/kuzzle/issues/3281)).
+- **Fixed: a dump on a full disk no longer crashes the node.** When the core file could not be compressed, the error crashed the process. It is now logged, the core file is kept uncompressed, and the dump goes on, without the copy of the Node.js binary if there is no room for it ([#3277](https://github.com/kuzzleio/kuzzle/pull/3277) by Ofri Peretz, [#3287](https://github.com/kuzzleio/kuzzle/pull/3287)).
 
 ## 2.63.1
 

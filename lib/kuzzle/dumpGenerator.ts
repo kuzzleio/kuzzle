@@ -22,9 +22,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
 
-import Bluebird from "bluebird";
 import dumpme from "dumpme";
 import moment from "moment";
 
@@ -188,41 +188,47 @@ class DumpGenerator {
     // Gzip the core
     try {
       const corefiles = this._listFilesMatching(dumpPath, "core");
-      // Read once: the same element is used four times below, twice from
-      // inside a callback where the `if` above no longer narrows it.
       const corefile = corefiles[0];
 
       if (corefile) {
-        const readStream = fs.createReadStream(corefile);
-        const writeStream = fs.createWriteStream(`${dumpPath}/core.gz`);
-
-        await new Bluebird<void>((resolve) =>
-          readStream
-            .pipe(zlib.createGzip())
-            .pipe(writeStream)
-            .on("finish", () => {
-              // rm the original core file
-              try {
-                fs.unlinkSync(corefile);
-              } catch {
-                // The unlink error is deliberately dropped: the core file is a
-                // best-effort cleanup and its own path is already in the
-                // warning.
-                this.logger.warn(`> unable to clean up core file ${corefile}`);
-              }
-              resolve();
-            }),
+        // `pipeline` forwards an error from any of the three streams (a
+        // read failure, a gzip failure, a full disk while writing core.gz) to
+        // the catch below. With bare `.pipe()` calls that error was emitted
+        // with no listener, which crashed the process, and the promise
+        // waiting for `finish` never settled.
+        await pipeline(
+          fs.createReadStream(corefile),
+          zlib.createGzip(),
+          fs.createWriteStream(`${dumpPath}/core.gz`),
         );
+
+        // rm the original core file, only once core.gz is complete
+        try {
+          fs.unlinkSync(corefile);
+        } catch {
+          // The unlink error is deliberately dropped: the core file is a
+          // best-effort cleanup and its own path is already in the
+          // warning.
+          this.logger.warn(`> unable to clean up core file ${corefile}`);
+        }
       } else {
         this.logger.warn("> could not generate dump");
       }
     } catch (error) {
       this.logger.error(error);
+      this._removePartialFile(path.join(dumpPath, "core.gz"));
     }
 
-    // copy node binary
+    // copy node binary: on a disk filled by the core this fails too, and the
+    // statistics below are still worth writing
     this.logger.info("> copy node binary");
-    fs.copyFileSync(process.execPath, path.join(dumpPath, "node"));
+    const nodeCopy = path.join(dumpPath, "node");
+    try {
+      fs.copyFileSync(process.execPath, nodeCopy);
+    } catch (error) {
+      this.logger.error(error);
+      this._removePartialFile(nodeCopy);
+    }
 
     // dumping Kuzzle's stats
     this.logger.info("> dumping kuzzle's stats");
@@ -243,6 +249,15 @@ class DumpGenerator {
     this.logger.info("=".repeat(79));
 
     return dumpPath;
+  }
+
+  /** Gives back the disk space taken by a file that could not be completed. */
+  private _removePartialFile(file: string): void {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch (error) {
+      this.logger.warn(`> unable to remove incomplete file ${file}: ${error}`);
+    }
   }
 
   _cleanUpHistory(): void {
