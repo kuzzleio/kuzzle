@@ -20,11 +20,11 @@ The [GitHub release notes](https://github.com/kuzzleio/kuzzle/releases) list eve
 
 **Status:** in beta since 2026-12-23 (2.63.2-beta.1).
 
-Two fixes: a cluster rides out a brief Redis interruption, and a dump that cannot compress its core file no longer crashes the node.
+Two fixes: a cluster rides out a brief Redis interruption, and a dump on a full disk no longer crashes the node.
 
 - **What you need to do:** nothing.
-- **Fixed: a brief Redis interruption no longer restarts nodes.** A node renews its registration in Redis at a regular interval. A single failed renewal, because Redis restarted or failed over at that moment, made the node leave the cluster and exit. It now tries again until its registration may have expired: with the default settings, it rides out an interruption of 2 to 4 seconds. See [When Redis is interrupted](/core/2/guides/advanced/cluster-scalability#when-redis-is-interrupted) ([#3281](https://github.com/kuzzleio/kuzzle/issues/3281)).
-- **Fixed: a dump survives a failed compression.** When the core file could not be compressed (a full disk, for instance), the error crashed the process. It is now logged, the core file is kept uncompressed, and the rest of the dump is written ([#3277](https://github.com/kuzzleio/kuzzle/pull/3277), by Ofri Peretz).
+- **Fixed: a brief Redis interruption no longer restarts nodes.** A node renews its registration in Redis at a regular interval. A single failed renewal, because Redis restarted or failed over at that moment, made the node leave the cluster and exit. It now tries again until its registration may have expired: with the default settings, it rides out an interruption of about 1.5 to 3.5 seconds, depending on when it starts. See [When Redis is interrupted](/core/2/guides/advanced/cluster-scalability#when-redis-is-interrupted) ([#3281](https://github.com/kuzzleio/kuzzle/issues/3281)).
+- **Fixed: a dump on a full disk no longer crashes the node.** When the core file could not be compressed, the error crashed the process. It is now logged, the core file is kept uncompressed, and the dump goes on, without the copy of the Node.js binary if there is no room for it ([#3277](https://github.com/kuzzleio/kuzzle/pull/3277) by Ofri Peretz, [#3287](https://github.com/kuzzleio/kuzzle/pull/3287)).
 
 ## 2.63.1
 

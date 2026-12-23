@@ -66,14 +66,14 @@ A user's API keys beyond the first 10 were refused with `security.token.invalid`
 
 ### Brief Redis interruptions
 
-A node whose registration renewal failed once, because Redis was restarting or failing over, left the cluster and exited with code `1`. It now tries again every 100 ms until the registration may have expired (`cluster.heartbeat` × 2 after the last successful renewal, 4 seconds by default). It logs one line when the renewals start failing and one when they work again.
+A node whose registration renewal failed once, because Redis was restarting or failing over, left the cluster and exited with code `1`. It now tries again every 100 ms until the registration may have expired (`cluster.heartbeat` × 2 after the last successful renewal, 4 seconds by default). With the default settings, a node rides out an interruption of about 1.5 to 3.5 seconds, including the time it needs to reconnect. It logs one line when the renewals start failing and one when they work again.
 
-A node still leaves the cluster when the interruption lasts longer, when Redis comes back without its data (a restart without persistence), or when the cluster topology changes while Redis is unreachable. See [When Redis is interrupted](/core/2/guides/advanced/cluster-scalability#when-redis-is-interrupted).
+A node still leaves the cluster when the interruption lasts longer, when Redis comes back without its data (a restart without persistence), or when the cluster topology changes while Redis is unreachable. The departure of a first node is such a change: the others follow if Redis is still unreachable. See [When Redis is interrupted](/core/2/guides/advanced/cluster-scalability#when-redis-is-interrupted).
 
 **Action:** none. To tolerate longer interruptions, raise `cluster.heartbeat`: in exchange, the other nodes take longer to notice a dead node.
 
 ### Dumps when the core file cannot be compressed
 
-If the compression of the core file fails during a dump (a full disk, for instance), the error is logged and the rest of the dump is written. It used to crash the process. The uncompressed core file is then kept in the dump directory, possibly next to an incomplete `core.gz`.
+If the compression of the core file fails during a dump (a full disk, for instance), the error is logged and the dump goes on. It used to crash the process. The dump directory then holds the uncompressed `core` instead of `core.gz`. A failed copy of the Node.js binary is logged too, and no longer ends the dump: the `node` file is then missing.
 
 **Action:** none.
