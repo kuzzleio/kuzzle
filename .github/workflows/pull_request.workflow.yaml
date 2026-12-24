@@ -16,8 +16,7 @@ env:
   # (ADR-0001 type-debt register, TD-47 — #2734).
   NODE_VERSION: "22"
 
-# Least privilege: only the Sonar job needs more, and it mints its own app
-# token for PR decoration (TD-47).
+# Least privilege: no job needs more (TD-47).
 permissions:
   contents: read
 
@@ -357,20 +356,13 @@ jobs:
         env:
           COVERAGE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
-      # client-id replaces the deprecated app-id: the action passes the value as-is
-      # as the JWT iss, which GitHub accepts as a Client ID or a numeric App ID,
-      # hence the unchanged KUZZLE_BOT_APP_ID variable.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: app-token
-        with:
-          client-id: ${{ vars.KUZZLE_BOT_APP_ID }}
-          private-key: ${{ secrets.KUZZLE_BOT_PRIVATE_KEY }}
-
+      # No GitHub token: SonarCloud's own GitHub app posts the check and the
+      # comment. On a Dependabot PR, SONAR_TOKEN comes from the repository's
+      # Dependabot secrets, the only ones such a run can read.
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@c7ee0f9df90b7aa20e8dcf9695dcfe2e7da5b4f2 # v7.2.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }} # Required for PR decoration
 
   unit-tests:
     name: Unit Tests
