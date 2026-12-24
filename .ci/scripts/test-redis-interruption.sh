@@ -4,8 +4,9 @@
 # stay, and save their new topology once Redis is back. They used to leave too,
 # one after the other (#3288).
 #
-# Runs on a test cluster that is already up, whose nodes it recreates with a
-# longer heartbeat. Takes the compose options that started this cluster:
+# Runs on a test cluster that is already up, whose Redis and nodes it recreates
+# (.ci/test-cluster-slow-heartbeat.yml). Takes the compose options that started
+# this cluster:
 #
 #   .ci/scripts/test-redis-interruption.sh -f .ci/test-cluster-8.yml
 #
@@ -52,22 +53,25 @@ wait_topologies() {
   fail "Expected ID cards with topologies of size '$expected', found '$found'"
 }
 
+# Waits for a node to log a pattern, "count" times (default: once)
 wait_log() {
-  local node="$1" pattern="$2" timeout="$3"
+  local node="$1" pattern="$2" timeout="$3" count="${4:-1}" found=0
 
   for _ in $(seq 1 "$timeout"); do
-    # Not `grep -q`: it closes the pipe early, which `pipefail` reports
-    if "${COMPOSE[@]}" logs --no-color "$node" | grep -E "$pattern" > /dev/null; then
+    # `grep` fails when it counts 0
+    found="$("${COMPOSE[@]}" logs --no-color "$node" | grep -cE "$pattern" || true)"
+    if [ "$found" -ge "$count" ]; then
       return 0
     fi
     sleep 1
   done
 
-  fail "$node did not log '$pattern'"
+  fail "$node logged '$pattern' $found time(s), expected $count"
 }
 
 echo "Starting three nodes with a longer heartbeat..."
-"${COMPOSE[@]}" stop kuzzle_node_prod
+"${COMPOSE[@]}" stop kuzzle_node_prod kuzzle_node_1 kuzzle_node_2 kuzzle_node_3
+"${COMPOSE[@]}" up -d --no-deps --force-recreate redis
 "${COMPOSE[@]}" up -d --no-deps --force-recreate kuzzle_node_1 kuzzle_node_2 kuzzle_node_3
 
 for node in kuzzle_node_1 kuzzle_node_2 kuzzle_node_3; do
@@ -77,7 +81,16 @@ wait_topologies "2 2 2" 30
 
 echo "Interrupting Redis, and stopping a node meanwhile..."
 # Redis saves its data when it stops, ID cards included
-"${COMPOSE[@]}" stop redis
+"${COMPOSE[@]}" exec -T -e REDISCLI_AUTH="$REDIS_PASSWORD" redis \
+  sh -c "touch /tmp/interrupted && redis-cli shutdown save"
+
+# Until its two clients have noticed, a node queues its commands instead of
+# failing them: it would announce its departure, or fail to save its topology,
+# only seconds later. The ID card worker logs the same text without a level.
+for node in kuzzle_node_1 kuzzle_node_2 kuzzle_node_3; do
+  wait_log "$node" "ERROR .*Redis service seem to be down" 5 2
+done
+
 "${COMPOSE[@]}" kill -s SIGTERM kuzzle_node_3
 
 # Without it, the nodes did not learn about the departure during the
@@ -86,7 +99,7 @@ for node in kuzzle_node_1 kuzzle_node_2; do
   wait_log "$node" "Could not save the cluster topology" 5
 done
 
-"${COMPOSE[@]}" start redis
+"${COMPOSE[@]}" exec -T redis rm /tmp/interrupted
 
 echo "Waiting for the two other nodes to save their topology..."
 wait_topologies "1 1" 30

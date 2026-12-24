@@ -1,7 +1,8 @@
 # Overlay for `.ci/scripts/test-redis-interruption.sh` ONLY, on top of
-# `.ci/test-cluster-{7,8}.yml`: an ID card lasts 16 s instead of 4, so that the
-# nodes always outlive the interruption of a few seconds the script causes,
-# however slow the runner is to stop and start the Redis container.
+# `.ci/test-cluster-{7,8}.yml`.
+#
+# An ID card lasts 16 s instead of 4, so that the nodes always outlive the
+# interruption of a few seconds the script causes, however slow the runner is.
 x-slow-heartbeat: &slow-heartbeat
   environment:
     kuzzle_cluster__heartbeat: "8000"
@@ -10,3 +11,16 @@ services:
   kuzzle_node_1: *slow-heartbeat
   kuzzle_node_2: *slow-heartbeat
   kuzzle_node_3: *slow-heartbeat
+
+  # The server stops as long as /tmp/interrupted exists, and its container stays:
+  # connections are refused at once. With the container stopped, its name no
+  # longer resolves, and a lookup can hang for seconds instead of failing.
+  redis:
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          redis-server --requirepass 0123456789
+          while [ -e /tmp/interrupted ]; do sleep 0.1; done
+        done
