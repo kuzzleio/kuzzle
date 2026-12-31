@@ -1,6 +1,8 @@
+import { PassThrough } from "node:stream";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  JSONLDumper,
   extractMappingFields,
   flattenObject,
   pickValues,
@@ -92,6 +94,50 @@ describe("dump-collection", () => {
       const values = pickValues(document, fields);
 
       expect(values).toMatchObject(["test", 42, 1649855989915, "debug", 666]);
+    });
+  });
+
+  describe("JSONLDumper", () => {
+    it("serializes LF-delimited NDJSON records and honors writeStream backpressure", async () => {
+      const chunks: string[] = [];
+      const sink = new PassThrough({ highWaterMark: 16 });
+      const dumper = new JSONLDumper("nyc-open-data", "yellow-taxi", {}, sink);
+
+      await dumper.setup();
+
+      let headerSettled = false;
+      const pendingHeader = dumper.writeHeader().then(() => {
+        headerSettled = true;
+      });
+
+      await Promise.resolve();
+      expect(headerSettled).toBe(false);
+
+      sink.on("data", (chunk: Buffer) => {
+        chunks.push(chunk.toString("utf8"));
+      });
+
+      await pendingHeader;
+      expect(headerSettled).toBe(true);
+
+      await dumper.onResult({
+        _id: "doc-1",
+        _source: { borough: "Manhattan", fare: 42 },
+      });
+
+      const output = chunks.join("");
+      expect(output).not.toContain("\r\n");
+      const lines = output.trimEnd().split("\n");
+      expect(lines).toHaveLength(2);
+      expect(JSON.parse(lines[0] ?? "{}")).toEqual({
+        collection: "yellow-taxi",
+        index: "nyc-open-data",
+        type: "collection",
+      });
+      expect(JSON.parse(lines[1] ?? "{}")).toEqual({
+        _id: "doc-1",
+        body: { borough: "Manhattan", fare: 42 },
+      });
     });
   });
 });
