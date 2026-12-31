@@ -1,7 +1,7 @@
 import type { JSONObject } from "../types/JSONObject";
 import get from "lodash/get";
 import isObject from "lodash/isObject";
-import ndjson from "ndjson";
+import { stringifyNdjson } from "ndjson-kit";
 import type stream from "node:stream";
 
 import * as kerror from "../kerror";
@@ -242,15 +242,7 @@ abstract class AbstractDumper {
   }
 }
 
-class JSONLDumper extends AbstractDumper {
-  protected ndjsonStream = ndjson.stringify();
-
-  async setup() {
-    this.ndjsonStream.on("data", (line: string) => {
-      this.writeStream.write(line);
-    });
-  }
-
+export class JSONLDumper extends AbstractDumper {
   async writeHeader() {
     await this.writeLine({
       collection: this.collection,
@@ -260,11 +252,14 @@ class JSONLDumper extends AbstractDumper {
   }
 
   writeLine(content: unknown): Promise<void> {
+    const line = stringifyNdjson([content]);
     return new Promise((resolve) => {
-      if (this.ndjsonStream.write(content)) {
+      if (this.writeStream.write(line)) {
         resolve();
       } else {
-        this.ndjsonStream.once("drain", resolve);
+        this.writeStream.once("drain", () => {
+          resolve();
+        });
       }
     });
   }
