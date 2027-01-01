@@ -5,28 +5,44 @@ import type KuzzleWorld from "../support/world";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const should = require("should");
 
+async function subscribe(
+  world: KuzzleWorld,
+  index: string,
+  collection: string,
+  filters: Record<string, unknown>,
+) {
+  if (!world.props.subscriptions) {
+    world.props.subscriptions = {};
+  }
+
+  const roomId = await world.sdk.realtime.subscribe(
+    index,
+    collection,
+    filters,
+    (notification: any) => {
+      world.props.subscriptions[`${index}:${collection}`].notifications.push(
+        notification,
+      );
+    },
+  );
+
+  world.props.subscriptions[`${index}:${collection}`] = {
+    notifications: [],
+    unsubscribe: () => world.sdk.realtime.unsubscribe(roomId),
+  };
+}
+
 Then(
   "I subscribe to {string}:{string} notifications",
   async function (this: KuzzleWorld, index, collection) {
-    if (!this.props.subscriptions) {
-      this.props.subscriptions = {};
-    }
+    await subscribe(this, index, collection, {});
+  },
+);
 
-    const roomId = await this.sdk.realtime.subscribe(
-      index,
-      collection,
-      {},
-      (notification: any) => {
-        this.props.subscriptions[`${index}:${collection}`].notifications.push(
-          notification,
-        );
-      },
-    );
-
-    this.props.subscriptions[`${index}:${collection}`] = {
-      notifications: [],
-      unsubscribe: () => this.sdk.realtime.unsubscribe(roomId),
-    };
+Then(
+  "I subscribe to {string}:{string} notifications with the filters:",
+  async function (this: KuzzleWorld, index, collection, filters) {
+    await subscribe(this, index, collection, JSON.parse(filters));
   },
 );
 
